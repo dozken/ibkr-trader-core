@@ -879,5 +879,61 @@ class TestMarketDataTimeouts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data, {"bid": 0.0, "ask": 0.0, "last": 0.0, "volume": 0.0})
 
 
+    # ── hardening 2026-12: every remaining unbounded IB call ────────────────
+
+    def _hung_worker(self):
+        w = self._worker()
+        w.ib.qualifyContractsAsync = MagicMock(side_effect=lambda *a, **k: self._never_returns())
+        w.ib.placeOrder = MagicMock()
+        w.ib.reqMktData = MagicMock()
+        return w
+
+    @staticmethod
+    def _trade(side="BUY"):
+        t = MagicMock()
+        t.symbol = "AAPL"
+        t.side = side
+        t.quantity = 1
+        return t
+
+    async def test_place_order_fails_cleanly_when_qualify_hangs(self):
+        w = self._hung_worker()
+        with patch("ibkr_core.features.trading.worker._IBKR_CALL_TIMEOUT", 0.05):
+            with self.assertRaises(TimeoutError):
+                await asyncio.wait_for(w.place_order(self._trade()), timeout=5)
+        w.ib.placeOrder.assert_not_called()  # never a partial order
+
+    async def test_place_bracket_order_fails_cleanly_when_qualify_hangs(self):
+        w = self._hung_worker()
+        with patch("ibkr_core.features.trading.worker._IBKR_CALL_TIMEOUT", 0.05):
+            with self.assertRaises(TimeoutError):
+                await asyncio.wait_for(
+                    w.place_bracket_order(self._trade(), 90.0, 120.0), timeout=5)
+        w.ib.placeOrder.assert_not_called()
+
+    async def test_get_avg_volume_20d_raises_when_qualify_hangs(self):
+        w = self._hung_worker()
+        with patch("ibkr_core.features.trading.worker._IBKR_CALL_TIMEOUT", 0.05):
+            with self.assertRaises(TimeoutError):
+                await asyncio.wait_for(w.get_avg_volume_20d("AAPL"), timeout=5)
+
+    async def test_get_avg_volume_20d_raises_when_history_hangs(self):
+        w = self._worker()
+        w.ib.qualifyContractsAsync = AsyncMock(return_value=[MagicMock()])
+        w.ib.reqHistoricalDataAsync = MagicMock(
+            side_effect=lambda *a, **k: self._never_returns())
+        with patch("ibkr_core.features.trading.worker._IBKR_CALL_TIMEOUT", 0.05):
+            with self.assertRaises(TimeoutError):
+                await asyncio.wait_for(w.get_avg_volume_20d("AAPL"), timeout=5)
+        self.assertFalse(w._limiter.locked())
+
+    async def test_subscribe_ticker_returns_none_when_qualify_hangs(self):
+        w = self._hung_worker()
+        with patch("ibkr_core.features.trading.worker._IBKR_CALL_TIMEOUT", 0.05):
+            res = await asyncio.wait_for(w.subscribe_ticker("AAPL", MagicMock()), timeout=5)
+        self.assertIsNone(res)
+        w.ib.reqMktData.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

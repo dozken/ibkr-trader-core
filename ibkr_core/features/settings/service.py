@@ -59,6 +59,10 @@ class Settings(BaseModel):
     max_positions: int = 15
     target_weights: dict[str, float] = {}
     trading_mode: Literal["MANUAL", "AUTO"] = "AUTO"
+    # NOT IMPLEMENTED: nothing in the order path reads this. The Qabd/T+1/T+2
+    # possession guard is unconditionally strict (fail-closed) whatever the
+    # value; CONSTRUCTIVE has no effect. Kept for settings_*.json compatibility;
+    # the UI control is disabled.
     settlement_strictness: Literal["CONSTRUCTIVE", "PHYSICAL_T2"] = "PHYSICAL_T2"
     purification_automation: Literal["MANUAL", "AUTO_CALC"] = "AUTO_CALC"
     ratio_buffer: float = 2.0
