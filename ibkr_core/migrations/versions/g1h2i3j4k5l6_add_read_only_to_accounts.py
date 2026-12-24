@@ -1,7 +1,7 @@
 """add_read_only_to_accounts
 
 Revision ID: g1h2i3j4k5l6
-Revises: f3a1c8d29e45
+Revises: e8f1a2b3c4d5
 Create Date: 2026-09-09 12:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from sqlalchemy import inspect
 
 
 revision: str = 'g1h2i3j4k5l6'
-down_revision: Union[str, Sequence[str], None] = 'd7a2b9c41e08'
+down_revision: Union[str, Sequence[str], None] = 'e8f1a2b3c4d5'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
