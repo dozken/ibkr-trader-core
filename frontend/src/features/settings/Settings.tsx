@@ -429,18 +429,19 @@ const Settings = () => {
             <Field
               label="Settlement Strictness"
               htmlFor="settlement_strictness"
-              help={<>Strict locks a position until <Abbr>IBKR</Abbr> confirms settlement (<Abbr>T+2</Abbr> days).</>}
+              help={<>Not yet configurable. The possession (Qabd) guard is always strict: a position is locked until <Abbr>IBKR</Abbr> confirms settlement (<Abbr>T+2</Abbr> days), regardless of this value. The Lenient option is not implemented and has no effect.</>}
             >
               <Select
                 value={settings.settlement_strictness}
                 onValueChange={(v) => set('settlement_strictness', v)}
+                disabled
               >
                 <SelectTrigger id="settlement_strictness" className="w-full font-mono">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PHYSICAL_T2">Strict — wait T+2 (Qabd al-Haqiqi)</SelectItem>
-                  <SelectItem value="CONSTRUCTIVE">Lenient — allow instant re-sale</SelectItem>
+                  <SelectItem value="CONSTRUCTIVE" disabled>Lenient — not implemented</SelectItem>
                 </SelectContent>
               </Select>
             </Field>

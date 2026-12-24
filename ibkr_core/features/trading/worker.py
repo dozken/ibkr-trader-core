@@ -717,12 +717,23 @@ class IBKRWorker:
         async with self._limiter:
             await self._wait_for_pacing()
             contract = self._stock_contract(symbol, exchange)
-            await self.ib.qualifyContractsAsync(contract)
+            # Bounded: an unanswered call here used to hang execute_trade forever.
+            # Raise (fail-closed) rather than return 0.0 — a 0 would silently
+            # disable the TWAP/liquidity checks and let the order proceed.
+            if await self._bounded(
+                self.ib.qualifyContractsAsync(contract), "qualifyContractsAsync", symbol
+            ) is None:
+                raise TimeoutError(f"get_avg_volume_20d({symbol}): qualify timed out")
             # Fetch 30 days of daily bars to be safe for 20-day avg
-            bars = await self.ib.reqHistoricalDataAsync(
-                contract, endDateTime='', durationStr='30 D',
-                barSizeSetting='1 day', whatToShow='TRADES', useRTH=True
+            bars = await self._bounded(
+                self.ib.reqHistoricalDataAsync(
+                    contract, endDateTime='', durationStr='30 D',
+                    barSizeSetting='1 day', whatToShow='TRADES', useRTH=True
+                ),
+                "reqHistoricalDataAsync", symbol,
             )
+            if bars is None:
+                raise TimeoutError(f"get_avg_volume_20d({symbol}): historical data timed out")
             if not bars:
                 return 0.0
             volumes = [b.volume for b in bars][-20:]
@@ -737,8 +748,10 @@ class IBKRWorker:
         async with self._limiter:
             await self._wait_for_pacing()
             contract = self._stock_contract(symbol)
-            qualified = await self.ib.qualifyContractsAsync(contract)
-            if not qualified:
+            qualified = await self._bounded(
+                self.ib.qualifyContractsAsync(contract), "qualifyContractsAsync", symbol
+            )
+            if not qualified:  # None (timed out) or empty — skip, never hang
                 logger.debug("subscribe_ticker: no contract found for %s — skipping", symbol)
                 return None
             ticker = self.ib.reqMktData(contract, '', False, False)
@@ -942,7 +955,16 @@ class IBKRWorker:
         from ibkr_core.features.settings.service import load_settings as _ls
         _, _, ibkr_exchange, currency = get_exchange_config(_resolve_exchange(trade.symbol, exchange))
         contract = self._stock_contract(trade.symbol, exchange)
-        qualified = await self.ib.qualifyContractsAsync(contract)
+        qualified = await self._bounded(
+            self.ib.qualifyContractsAsync(contract), "qualifyContractsAsync", trade.symbol
+        )
+        if qualified is None:
+            # Timed out: the gateway is not answering. Fail the order cleanly
+            # BEFORE anything is submitted (trader maps this to IBKR_ERROR).
+            raise TimeoutError(
+                f"qualifyContractsAsync({trade.symbol}) timed out after "
+                f"{_IBKR_CALL_TIMEOUT:.0f}s — refusing to submit order"
+            )
         # Fail-closed: an unqualified contract (bad suffix strip, wrong venue,
         # unknown symbol) used to be submitted anyway and die broker-side with
         # an opaque error. Refuse it here with an actionable message instead.
@@ -1029,7 +1051,16 @@ class IBKRWorker:
         """
         _, _, ibkr_exchange, currency = get_exchange_config(_resolve_exchange(trade.symbol, exchange))
         contract = self._stock_contract(trade.symbol, exchange)
-        qualified = await self.ib.qualifyContractsAsync(contract)
+        qualified = await self._bounded(
+            self.ib.qualifyContractsAsync(contract), "qualifyContractsAsync", trade.symbol
+        )
+        if qualified is None:
+            # Timed out: the gateway is not answering. Fail the order cleanly
+            # BEFORE anything is submitted (trader maps this to IBKR_ERROR).
+            raise TimeoutError(
+                f"qualifyContractsAsync({trade.symbol}) timed out after "
+                f"{_IBKR_CALL_TIMEOUT:.0f}s — refusing to submit bracket"
+            )
         if not qualified or not getattr(qualified[0], "conId", 0):
             raise ValueError(
                 f"Contract qualification failed for {trade.symbol} "
